@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Environments
+.venv/
+.env
+
+# Tool caches
+.ruff_cache/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# MLflow (local mode)
+mlflow.db
+mlruns/
+mlartifacts/
+
+# Data: raw data is tracked by DVC, the rest is regenerated
+data/processed/
+data/monitoring/

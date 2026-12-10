@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run: data pipeline",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "mlops_platform.data",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  // Use the project's uv environment
+  // Windows (non-WSL): "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+  "python.terminal.activateEnvironment": true,
+  "files.eol": "\n",
+
+  // Ruff: format + fix imports on every save
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.organizeImports": "explicit",
+      "source.fixAll": "explicit"
+    }
+  },
+
+  // Tests panel (used from Step 8)
+  "python.testing.pytestEnabled": true,
+  "python.testing.pytestArgs": ["tests"],
+
+  // Hide clutter
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "**/.ruff_cache": true
+  }
+}

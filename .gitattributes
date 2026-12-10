@@ -1,0 +1,7 @@
+# Always store and check out text files with LF line endings (Linux style),
+# so files work the same in Docker/CI as on Windows.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF
+*.ps1 text eol=crlf
+*.bat text eol=crlf
