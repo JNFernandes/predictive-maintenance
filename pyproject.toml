@@ -29,6 +29,7 @@ torch = { index = "pytorch-cuda" }
 [dependency-groups]
 dev = [
     "dvc>=3.67.1",
+    "httpx>=0.29.0",
     "jupyter>=1.1.1",
     "matplotlib>=3.11.2",
     "pytest>=9.2.0",

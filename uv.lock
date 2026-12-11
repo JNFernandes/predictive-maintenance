@@ -4780,6 +4780,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "dvc" },
+    { name = "httpx" },
     { name = "jupyter" },
     { name = "matplotlib" },
     { name = "pytest" },
@@ -4799,6 +4800,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "dvc", specifier = ">=3.67.1" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "jupyter", specifier = ">=1.1.1" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "pytest", specifier = ">=9.2.0" },
