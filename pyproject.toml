@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "lightgbm>=4.7.0",
     "mlops-platform",
+    "momentfm>=0.1.4",
     "pyarrow>=26.0.1",
     "torch>=2.15.0",
 ]
@@ -23,6 +24,7 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 mlops-platform = { path = "../../platform/mlops-platform", editable = true }
+torch = { index = "pytorch-cuda" }
 
 [dependency-groups]
 dev = [
@@ -46,3 +48,11 @@ ignore = ["E501"]
 testpaths = ["tests"]
 addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]
+
+[tool.uv]
+override-dependencies = ["numpy>=1.26", "transformers>=4.40", "huggingface-hub>=0.24"]
+
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true

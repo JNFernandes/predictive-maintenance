@@ -12,11 +12,14 @@ from predictive_maintenance.models.common import (
 )
 from predictive_maintenance.models.lightgbm_model import FailureRiskModel, LightGBMModel
 from predictive_maintenance.models.lstm_model import LSTMModel, SequenceRiskModel
+from predictive_maintenance.models.moment_model import MomentModel, MomentRiskModel
 
 __all__ = [
     "FailureRiskModel",
     "LSTMModel",
     "LightGBMModel",
+    "MomentModel",
+    "MomentRiskModel",
     "SequenceRiskModel",
     "best_f1_threshold",
     "classification_metrics",
