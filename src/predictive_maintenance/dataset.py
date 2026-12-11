@@ -11,11 +11,12 @@ Run:  uv run python -m predictive_maintenance.dataset
 import hashlib
 import logging
 
+import numpy as np
 import pandas as pd
 from mlops_platform.core.interfaces import BaseDataset, DataSplits
 
 from predictive_maintenance.config import PdMConfig
-from predictive_maintenance.features import build_features, feature_columns
+from predictive_maintenance.features import build_features, feature_columns, hourly_signals
 
 log = logging.getLogger(__name__)
 
@@ -191,6 +192,10 @@ class AzurePdMDataset(BaseDataset):
                 f"{int(part.label.sum()):,}",
                 part.label.mean() * 100,
             )
+        # Raw hourly signals for sequence models (Step 6), saved next to the splits
+        values, machines, first = hourly_signals(self.tables["telemetry"], self.tables["errors"])
+        np.savez(out / "hourly.npz", values=values, machines=machines, first=str(first))
+        log.info("hourly     signals %s → hourly.npz", values.shape)
         return DataSplits(train=paths["train"], test=paths["test"], validation=paths["validation"])
 
     # ----------------------------------------------------------- fingerprint

@@ -9,16 +9,18 @@ from mlops_platform.pipelines.training import run_training
 from prefect import flow
 
 from predictive_maintenance.dataset import AzurePdMDataset
-from predictive_maintenance.models import LightGBMModel
+from predictive_maintenance.models import LightGBMModel, LSTMModel
 
 MODEL_NAME = "predictive_maintenance"  # the name in the MLflow model registry
 
 
-def candidates() -> list[LightGBMModel]:
+def candidates() -> list:
     return [
         LightGBMModel("lightgbm"),
         # Same model, but rare failures count ~50x more during training
         LightGBMModel("lightgbm_balanced", {"class_weight": "balanced"}),
+        # Step 6: reads the raw last 48 h instead of summary features
+        LSTMModel("lstm"),
     ]
 
 

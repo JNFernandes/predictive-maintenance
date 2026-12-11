@@ -10,6 +10,7 @@ Sensor and error windows are counted in hourly rows, which is safe because
 validate() guarantees one row per machine per hour.
 """
 
+import numpy as np
 import pandas as pd
 
 from predictive_maintenance.config import PdMConfig
@@ -20,6 +21,7 @@ ERROR_TYPES = ["error1", "error2", "error3", "error4", "error5"]
 MODELS = ["model1", "model2", "model3", "model4"]
 KEYS = ["machineID", "datetime"]
 NOT_FEATURES = {"machineID", "datetime", "label", "component"}
+CHANNELS = SENSORS + ERROR_TYPES
 
 
 def sensor_features(telemetry: pd.DataFrame, windows: tuple[int, ...]) -> pd.DataFrame:
@@ -37,21 +39,26 @@ def sensor_features(telemetry: pd.DataFrame, windows: tuple[int, ...]) -> pd.Dat
     return out
 
 
-def error_features(telemetry: pd.DataFrame, errors: pd.DataFrame, window: int) -> pd.DataFrame:
-    """Count of each error type in the last `window` hours (including "now")."""
+def hourly_error_counts(telemetry: pd.DataFrame, errors: pd.DataFrame) -> pd.DataFrame:
+    """One row per machine per hour, with how many of each error type happened."""
     counts = (
         errors.assign(n=1)
         .pivot_table(index=KEYS, columns="errorID", values="n", aggfunc="sum", fill_value=0)
         .reindex(columns=ERROR_TYPES, fill_value=0)
         .reset_index()
     )
-    hourly = (
+    return (
         telemetry[KEYS]
         .merge(counts, on=KEYS, how="left")
         .fillna({e: 0 for e in ERROR_TYPES})
         .sort_values(KEYS)
         .reset_index(drop=True)
     )
+
+
+def error_features(telemetry: pd.DataFrame, errors: pd.DataFrame, window: int) -> pd.DataFrame:
+    """Count of each error type in the last `window` hours (including "now")."""
+    hourly = hourly_error_counts(telemetry, errors)
     rolled = (
         hourly.groupby("machineID")[ERROR_TYPES]
         .rolling(window, min_periods=1)
@@ -125,3 +132,20 @@ def build_features(
 def feature_columns(df: pd.DataFrame) -> list[str]:
     """The model inputs: every column except identifiers and targets."""
     return [c for c in df.columns if c not in NOT_FEATURES]
+
+
+def hourly_signals(
+    telemetry: pd.DataFrame, errors: pd.DataFrame
+) -> tuple[np.ndarray, np.ndarray, pd.Timestamp]:
+    """All raw hourly signals as one array (machines × hours × 9 channels).
+
+    This is what a sequence model (LSTM) reads instead of the summary features.
+    Returns (values, machine_ids, first_hour).
+    """
+    hourly = hourly_error_counts(telemetry, errors).merge(
+        telemetry[KEYS + SENSORS], on=KEYS, how="left"
+    )
+    machines = np.sort(hourly.machineID.unique())
+    n_hours = len(hourly) // len(machines)  # validate() guarantees equal hours per machine
+    values = hourly[CHANNELS].to_numpy(np.float32).reshape(len(machines), n_hours, len(CHANNELS))
+    return values, machines, hourly.datetime.min()

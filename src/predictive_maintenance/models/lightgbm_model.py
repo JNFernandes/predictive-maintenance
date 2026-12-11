@@ -1,48 +1,22 @@
-"""Models for this project, plugged into the platform through the ModelAdapter contract.
+"""LightGBM: gradient-boosted trees on the 30 engineered features.
 
-LightGBMModel trains on the train months, picks the alarm threshold on the validation
-months, and reports metrics on the test months. What it saves to MLflow is a
-FailureRiskModel: features in → failure probability + alarm (0/1) out.
+Trains on the train months, picks the alarm threshold on the validation months, and
+reports metrics on the test months. What it saves to MLflow is a FailureRiskModel:
+features in → failure probability + alarm (0/1) out.
 """
 
 from typing import Any
 
 import lightgbm as lgb
 import mlflow
-import numpy as np
 import pandas as pd
 from mlops_platform.core.interfaces import DataSplits, ModelAdapter
-from sklearn import metrics as skm
 
-from predictive_maintenance.features import feature_columns
-
-
-def load_split(path) -> tuple[pd.DataFrame, pd.Series]:
-    df = pd.read_parquet(path)
-    return df[feature_columns(df)], df["label"]
-
-
-def best_f1_threshold(y_true: pd.Series, proba: np.ndarray) -> float:
-    """The probability cut-off that maximizes F1 (balance of precision and recall)."""
-    if y_true.sum() == 0:  # no failures to tune on → fall back to the usual 0.5
-        return 0.5
-    precision, recall, thresholds = skm.precision_recall_curve(y_true, proba)
-    f1 = 2 * precision * recall / np.clip(precision + recall, 1e-12, None)
-    return float(thresholds[np.argmax(f1[:-1])])  # the last point has no threshold
-
-
-def classification_metrics(y_true, proba, threshold: float, prefix: str = "") -> dict:
-    alarm = (proba >= threshold).astype(int)
-    out = {
-        "precision": skm.precision_score(y_true, alarm, zero_division=0),
-        "recall": skm.recall_score(y_true, alarm, zero_division=0),
-        "f1": skm.f1_score(y_true, alarm, zero_division=0),
-        "alarms_per_1000_rows": 1000 * alarm.mean(),
-    }
-    if 0 < y_true.sum() < len(y_true):  # these need both classes present
-        out["pr_auc"] = skm.average_precision_score(y_true, proba)
-        out["roc_auc"] = skm.roc_auc_score(y_true, proba)
-    return {f"{prefix}{k}": float(v) for k, v in out.items()}
+from predictive_maintenance.models.common import (
+    best_f1_threshold,
+    classification_metrics,
+    load_split,
+)
 
 
 class FailureRiskModel(mlflow.pyfunc.PythonModel):
