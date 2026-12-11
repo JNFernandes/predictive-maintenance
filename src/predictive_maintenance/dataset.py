@@ -164,7 +164,10 @@ class AzurePdMDataset(BaseDataset):
         split = pd.Series(None, index=grid.index, dtype="object")
         split[t < c.train_end - gap] = "train"
         split[(t >= c.train_end) & (t < c.validation_end - gap)] = "validation"
-        split[t >= c.validation_end] = "test"
+        is_test = t >= c.validation_end
+        if c.test_end is not None:  # a window: stop where the labels are still unknown
+            is_test &= t < c.test_end - hours(c.horizon_hours)
+        split[is_test] = "test"
         return grid.assign(split=split).dropna(subset=["split"])
 
     def add_features(self, grid: pd.DataFrame) -> pd.DataFrame:

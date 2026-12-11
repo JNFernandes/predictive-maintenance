@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 from conftest import FAILURE
 from fastapi.testclient import TestClient
+from mlops_platform.serving.metrics import InferenceLog
 
 from predictive_maintenance import api
 from predictive_maintenance.feature_store import FeatureStore
@@ -19,8 +20,9 @@ class FakeChampion:
 
 
 @pytest.fixture
-def client(dataset, monkeypatch):
+def client(dataset, monkeypatch, tmp_path):
     dataset.run()
+    monkeypatch.setattr(api, "inference_log", InferenceLog(tmp_path / "inference.csv"))
     monkeypatch.setitem(api.state, "store", FeatureStore(dataset.tables, dataset.config))
     monkeypatch.setattr(api.holder, "model", FakeChampion())
     monkeypatch.setattr(api.holder, "version", "7")
@@ -54,3 +56,17 @@ def test_health_reports_what_is_loaded(client):
         "feature_store_ready": True,
         "model_loaded": True,
     }
+
+
+def test_every_answer_is_logged_for_drift_checks(client):
+    when = (FAILURE - pd.Timedelta(6, unit="h")).isoformat()
+    client.post("/predict", json={"requests": [{"machineID": 1, "datetime": when}]})
+    logged = pd.read_csv(api.inference_log.path)
+    assert len(logged) == 1
+    assert {"machineID", "volt_mean_24h", "prediction", "alarm", "model_version"} <= set(logged)
+
+
+def test_metrics_endpoint_counts_requests(client):
+    when = (FAILURE - pd.Timedelta(6, unit="h")).isoformat()
+    client.post("/predict", json={"requests": [{"machineID": 1, "datetime": when}]})
+    assert 'predict_requests_total{status="ok"}' in client.get("/metrics/").text

@@ -34,6 +34,17 @@ log = logging.getLogger(__name__)
 HISTORY_HOURS = CONTEXT_HOURS  # the longest look-back of any model (MOMENT: 7 days)
 
 
+def inputs_for(model, rows: pd.DataFrame) -> pd.DataFrame:
+    """Only the columns `model` declares in its MLflow signature (all, if it has none).
+
+    The store's rows carry every model type's inputs; passing only the champion's own
+    columns keeps MLflow from warning about the others on every prediction.
+    """
+    metadata = getattr(model, "metadata", None)
+    schema = metadata.get_input_schema() if metadata is not None else None
+    return rows if schema is None else rows[schema.input_names()]
+
+
 class UnknownRequest(ValueError):
     """The store cannot answer: unknown machine, or a time without enough history."""
 
@@ -80,13 +91,18 @@ class FeatureStore:
                 f"(the models need {HISTORY_HOURS} h of history)"
             )
 
+    def tabular(self, keys: pd.DataFrame) -> pd.DataFrame:
+        """Only the 30 features (no history windows), e.g. for drift reference data."""
+        index = pd.MultiIndex.from_frame(keys[KEYS].reset_index(drop=True))
+        return self.features.loc[index].reset_index(drop=True)
+
     def rows(self, requests: pd.DataFrame) -> pd.DataFrame:
         """(machineID, datetime) per request → one row with every model's inputs."""
         requests = requests[KEYS].reset_index(drop=True)
         requests["datetime"] = pd.to_datetime(requests.datetime)
         self.check(requests)
 
-        tabular = self.features.loc[pd.MultiIndex.from_frame(requests)].reset_index(drop=True)
+        tabular = self.tabular(requests)
         m, h = self.hourly.index(requests)
         moment = moment_frame(sensor_windows(self.hourly, m, h))
         sequence = pd.DataFrame(

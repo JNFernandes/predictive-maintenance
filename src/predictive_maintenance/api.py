@@ -1,11 +1,13 @@
 """Prediction API: failure risk of a machine at a given hour, from the @champion model.
 
-Run:   uv run uvicorn predictive_maintenance.api:app --port 8000
-Docs:  http://127.0.0.1:8000/docs
+Run:     uv run uvicorn predictive_maintenance.api:app --port 8000
+Docs:    http://127.0.0.1:8000/docs
+Metrics: http://127.0.0.1:8000/metrics
 
 The client sends only (machineID, datetime). The feature store builds the inputs with
 the training code, and whichever model is @champion answers (LightGBM, LSTM or MOMENT).
-Champion loading and hot-swapping come from the platform (ChampionHolder).
+From the platform: champion loading and hot-swapping (ChampionHolder), Prometheus
+metrics, and the inference log (every answer + its 30 features, for drift checks).
 """
 
 import asyncio
@@ -17,14 +19,17 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException
 from mlops_platform.config import settings
 from mlops_platform.serving.app import ChampionHolder
+from mlops_platform.serving.metrics import LATENCY, PREDICTIONS, REQUESTS, ROWS, InferenceLog
+from prometheus_client import make_asgi_app
 from pydantic import BaseModel, Field
 
-from predictive_maintenance.feature_store import FeatureStore, UnknownRequest
+from predictive_maintenance.feature_store import FeatureStore, UnknownRequest, inputs_for
 from predictive_maintenance.pipeline import MODEL_NAME
 
 log = logging.getLogger("predictive_maintenance.api")
 
 holder = ChampionHolder(MODEL_NAME)
+inference_log = InferenceLog(settings.monitoring_dir / MODEL_NAME / "inference.csv")
 state: dict[str, FeatureStore] = {}
 
 
@@ -51,6 +56,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Predictive maintenance: failure risk API", lifespan=lifespan)
+app.mount("/metrics", make_asgi_app())  # Prometheus scrapes this
 
 
 class MachineAt(BaseModel):
@@ -94,24 +100,33 @@ def model_info() -> dict:
     }
 
 
-def model_inputs(rows: pd.DataFrame) -> pd.DataFrame:
-    """Only the columns the champion declares (its MLflow signature), so MLflow does not
-    warn about the other models' columns on every request."""
-    metadata = getattr(holder.model, "metadata", None)
-    schema = metadata.get_input_schema() if metadata is not None else None
-    return rows if schema is None else rows[schema.input_names()]
-
-
 @app.post("/predict", response_model=PredictResponse)
 def predict(request: PredictRequest) -> PredictResponse:
     if "store" not in state:
+        REQUESTS.labels(status="unavailable").inc()
         raise HTTPException(503, "Feature store is still loading")
+    store = state["store"]
     asked = pd.DataFrame([r.model_dump() for r in request.requests])
-    try:
-        rows = state["store"].rows(asked)
-    except UnknownRequest as e:
-        raise HTTPException(422, str(e)) from e
-    out, version = holder.predict(model_inputs(rows))
+    with LATENCY.time():
+        try:
+            rows = store.rows(asked)
+        except UnknownRequest as e:
+            REQUESTS.labels(status="invalid_input").inc()
+            raise HTTPException(422, str(e)) from e
+        try:
+            out, version = holder.predict(inputs_for(holder.model, rows))
+        except HTTPException:
+            REQUESTS.labels(status="unavailable").inc()
+            raise
+
+    REQUESTS.labels(status="ok").inc()
+    ROWS.labels(model_version=version).inc(len(out))
+    for alarm in out.alarm:
+        PREDICTIONS.labels(prediction=str(int(alarm))).inc()
+    # What the model saw (the 30 features) + what it answered → drift checks read this
+    logged = pd.concat([asked, rows[store.feature_names]], axis=1).assign(alarm=out.alarm.values)
+    inference_log.append(logged, out.failure_probability.round(4).tolist(), version)
+
     return PredictResponse(
         model_name=holder.model_name,
         model_version=version,
