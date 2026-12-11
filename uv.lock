@@ -4404,6 +4404,7 @@ source = { editable = "." }
 dependencies = [
     { name = "lightgbm" },
     { name = "mlops-platform" },
+    { name = "pyarrow" },
 ]
 
 [package.dev-dependencies]
@@ -4420,6 +4421,7 @@ dev = [
 requires-dist = [
     { name = "lightgbm", specifier = ">=4.7.0" },
     { name = "mlops-platform", editable = "../../platform/mlops-platform" },
+    { name = "pyarrow", specifier = ">=26.0.1" },
 ]
 
 [package.metadata.requires-dev]
