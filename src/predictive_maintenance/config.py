@@ -20,6 +20,10 @@ class PdMConfig:
     horizon_hours: int = 24  # label: "does it fail within the next 24 h?"
     max_lookback_hours: int = 48  # longest look-back any feature uses (errors: 48 h)
 
+    # Feature windows (from the exploration in Step 2)
+    sensor_windows_hours: tuple[int, ...] = (3, 24)  # sensor means / std devs
+    error_window_hours: int = 48  # errors arrive 24-48 h before a failure
+
     # Time split: train < train_end <= validation < validation_end <= test
     train_end: pd.Timestamp = field(default_factory=lambda: pd.Timestamp("2015-09-01"))
     validation_end: pd.Timestamp = field(default_factory=lambda: pd.Timestamp("2015-11-01"))

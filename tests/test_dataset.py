@@ -1,62 +1,11 @@
-"""AzurePdMDataset on a tiny hand-made dataset where we know every right answer."""
+"""AzurePdMDataset: grid, labels and time split."""
 
 import pandas as pd
 import pytest
+from conftest import FAILURE, write_raw
 
 from predictive_maintenance.config import PdMConfig
 from predictive_maintenance.dataset import AzurePdMDataset
-
-FAILURE = pd.Timestamp("2015-01-10 06:00")  # machine 1 fails here
-
-
-def write_raw(raw_dir, telemetry_hours=None):
-    """2 machines, hourly telemetry 2015-01-01 06:00 → 2015-01-20 06:00, one failure."""
-    raw_dir.mkdir(parents=True)
-    hours = pd.date_range("2015-01-01 06:00", "2015-01-20 06:00", freq="h")
-    tel = pd.concat(
-        [pd.DataFrame({"datetime": hours, "machineID": m}) for m in (1, 2)], ignore_index=True
-    )
-    tel[["volt", "rotate", "pressure", "vibration"]] = [170.0, 450.0, 100.0, 40.0]
-    if telemetry_hours is not None:
-        tel = telemetry_hours(tel)
-    tables = {
-        "telemetry": tel,
-        "errors": pd.DataFrame(
-            {
-                "datetime": [FAILURE - pd.Timedelta(30, unit="h")],
-                "machineID": [1],
-                "errorID": ["error1"],
-            }
-        ),
-        "maint": pd.DataFrame(
-            {
-                "datetime": [pd.Timestamp("2014-12-01 06:00"), FAILURE],
-                "machineID": [1, 1],
-                "comp": ["comp1", "comp1"],
-            }
-        ),
-        "failures": pd.DataFrame({"datetime": [FAILURE], "machineID": [1], "failure": ["comp1"]}),
-        "machines": pd.DataFrame(
-            {"machineID": [1, 2], "model": ["model3", "model1"], "age": [18, 5]}
-        ),
-    }
-    for name, df in tables.items():
-        df.to_csv(raw_dir / f"PdM_{name}.csv", index=False)
-
-
-@pytest.fixture
-def dataset(tmp_path):
-    write_raw(tmp_path / "raw")
-    config = PdMConfig(
-        raw_dir=tmp_path / "raw",
-        processed_dir=tmp_path / "processed",
-        train_end=pd.Timestamp("2015-01-13"),
-        validation_end=pd.Timestamp("2015-01-16"),
-    )
-    ds = AzurePdMDataset(config)
-    ds.ingest()
-    ds.validate()
-    return ds
 
 
 def test_label_is_one_only_in_the_24h_before_the_failure(dataset):
@@ -90,16 +39,20 @@ def test_split_leaves_gaps_before_each_boundary(dataset):
     test = pd.read_parquet(splits.test)
     gap = pd.Timedelta(48, unit="h")
 
-    assert train.datetime.max() < pd.Timestamp("2015-01-13") - gap + pd.Timedelta(1, unit="s")
+    assert train.datetime.max() <= pd.Timestamp("2015-01-13") - gap
     assert validation.datetime.min() >= pd.Timestamp("2015-01-13")
-    assert validation.datetime.max() < pd.Timestamp("2015-01-16") - gap + pd.Timedelta(1, unit="s")
+    assert validation.datetime.max() <= pd.Timestamp("2015-01-16") - gap
     assert test.datetime.min() >= pd.Timestamp("2015-01-16")
     # no training label looks past the boundary
     assert (train.datetime + pd.Timedelta(24, unit="h")).max() < pd.Timestamp("2015-01-13")
 
 
 def test_validation_rejects_bad_data(tmp_path):
-    write_raw(tmp_path / "raw", telemetry_hours=lambda t: t.drop(index=5))  # one missing hour
+    def drop_one_hour(tables):
+        tables["telemetry"] = tables["telemetry"].drop(index=5)
+        return tables
+
+    write_raw(tmp_path / "raw", drop_one_hour)
     ds = AzurePdMDataset(PdMConfig(raw_dir=tmp_path / "raw", processed_dir=tmp_path / "p"))
     ds.ingest()
     with pytest.raises(ValueError, match="different numbers of hourly rows"):

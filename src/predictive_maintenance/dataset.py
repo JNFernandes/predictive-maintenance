@@ -15,6 +15,7 @@ import pandas as pd
 from mlops_platform.core.interfaces import BaseDataset, DataSplits
 
 from predictive_maintenance.config import PdMConfig
+from predictive_maintenance.features import build_features, feature_columns
 
 log = logging.getLogger(__name__)
 
@@ -166,8 +167,10 @@ class AzurePdMDataset(BaseDataset):
         return grid.assign(split=split).dropna(subset=["split"])
 
     def add_features(self, grid: pd.DataFrame) -> pd.DataFrame:
-        """Placeholder: Step 4 adds the 27 features here."""
-        return grid
+        """Add the features (see features.py): everything known at "now", nothing after."""
+        rows = build_features(grid, self.tables, self.config)
+        log.info("Built %d features: %s", len(feature_columns(rows)), feature_columns(rows))
+        return rows
 
     def split(self) -> DataSplits:
         grid = self.assign_split(self.add_features(self.build_grid()))
