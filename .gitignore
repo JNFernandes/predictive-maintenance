@@ -22,3 +22,5 @@ mlartifacts/
 # Data: raw data is tracked by DVC, the rest is regenerated
 data/processed/
 data/monitoring/
+
+models/

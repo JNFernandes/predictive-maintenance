@@ -1,6 +1,7 @@
 """Prediction API: failure risk of a machine at a given hour, from the @champion model.
 
 Run:     uv run uvicorn predictive_maintenance.api:app --port 8000
+Docker:  docker compose up --build   (serves the model exported to models/champion)
 Docs:    http://127.0.0.1:8000/docs
 Metrics: http://127.0.0.1:8000/metrics
 
@@ -13,9 +14,13 @@ metrics, and the inference log (every answer + its 30 features, for drift checks
 import asyncio
 import datetime as dt
 import logging
-from contextlib import asynccontextmanager
+import os
+from contextlib import asynccontextmanager, contextmanager
+from pathlib import Path
 
+import mlflow
 import pandas as pd
+import torch
 from fastapi import FastAPI, HTTPException
 from mlops_platform.config import settings
 from mlops_platform.serving.app import ChampionHolder
@@ -28,7 +33,55 @@ from predictive_maintenance.pipeline import MODEL_NAME
 
 log = logging.getLogger("predictive_maintenance.api")
 
-holder = ChampionHolder(MODEL_NAME)
+
+@contextmanager
+def tensors_on_cpu():
+    """While loading: every torch tensor goes to the CPU, wherever it was saved from.
+
+    A model trained on a GPU can carry CUDA tensors; a machine without a GPU (Docker)
+    can't load them. This is the map_location="cpu" fix, applied to everything loaded.
+    """
+    original = torch.load
+
+    def load(*args, **kwargs):
+        kwargs.setdefault("map_location", "cpu")
+        return original(*args, **kwargs)
+
+    torch.load = load
+    try:
+        yield
+    finally:
+        torch.load = original
+
+
+class ExportedModel(ChampionHolder):
+    """Serves a model exported to a folder (see export.py), without the registry.
+
+    Used in Docker. Same interface as ChampionHolder, so the endpoints don't change.
+    """
+
+    def __init__(self, path: Path):
+        super().__init__(MODEL_NAME)
+        self.path = path
+
+    def refresh(self, force: bool = False) -> bool:
+        if self.model is not None and not force:
+            return False  # an exported model never changes: rebuild the image to update
+        if torch.cuda.is_available():
+            self.model = mlflow.pyfunc.load_model(str(self.path))
+        else:
+            with tensors_on_cpu():
+                self.model = mlflow.pyfunc.load_model(str(self.path))
+        self.version = (self.path / "VERSION").read_text().strip()
+        self.uri = str(self.path)
+        self.loaded_at = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+        log.info("Serving exported %s v%s (%s)", MODEL_NAME, self.version, self.path)
+        return True
+
+
+# PDM_MODEL_DIR set (Docker) → the exported model; otherwise the registry's @champion
+model_dir = os.environ.get("PDM_MODEL_DIR")
+holder = ExportedModel(Path(model_dir)) if model_dir else ChampionHolder(MODEL_NAME)
 inference_log = InferenceLog(settings.monitoring_dir / MODEL_NAME / "inference.csv")
 state: dict[str, FeatureStore] = {}
 

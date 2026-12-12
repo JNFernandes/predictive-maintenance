@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Lint + tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the platform (same relative path as on the dev machine)
+        run: git clone --depth 1 https://github.com/JNFernandes/mlops-platform ../../platform/mlops-platform
+      - uses: astral-sh/setup-uv@v6
+      - name: Install dependencies (exactly as in uv.lock)
+        run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check .
+      - name: Formatting
+        run: uv run ruff format --check .
+      - name: Tests
+        run: uv run pytest
+
+  docker:
+    name: Docker image builds
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the platform
+        run: git clone --depth 1 https://github.com/JNFernandes/mlops-platform ../../platform/mlops-platform
+      - name: Build image
+        run: docker build --build-context platform=../../platform/mlops-platform -t pdm-api:ci .
